@@ -4,7 +4,7 @@ param(
     [string]$OutRoot = "",
     [string]$Versions = "",
     [string]$Clients = "Android,iOS",
-    [int]$Threads = 12,
+    [int]$Threads = 0,
     [string]$Proxy = "",
     [switch]$Merge,
     [int]$IdleSec = 45,
@@ -75,6 +75,19 @@ $exclude = @("3.2_live", "3.4_live")
 $langDeny = @("Japanese", "English(US)", "Korean")
 if (-not (Test-Path $OutRoot)) { New-Item -ItemType Directory -Path $OutRoot -Force | Out-Null }
 Write-Host ("输出根目录: " + $OutRoot) -ForegroundColor Green
+
+if ($Threads -le 0) {
+    if ($Yes -or $DryRun) { $Threads = 12 }
+    else {
+        Write-Host ""
+        Write-Host "线程数（并发连接）：8 = 保守   12 = 默认最稳   16 = 偏快   20 = 激进   24 = 极速（易被限速）" -ForegroundColor Cyan
+        $tans = Read-Host "输入线程数（回车 = 12）"
+        $tnum = 0
+        if ($tans -and $tans.Trim() -and [int]::TryParse($tans.Trim(), [ref]$tnum) -and $tnum -ge 1 -and $tnum -le 32) { $Threads = $tnum }
+        else { if ($tans -and $tans.Trim()) { Write-Host "输入无效，用默认 12" -ForegroundColor Yellow }; $Threads = 12 }
+    }
+}
+Write-Host ("本次线程数: " + $Threads) -ForegroundColor Green
 
 $Http = New-Object System.Net.Http.HttpClient
 $Http.Timeout = [System.Threading.Timeout]::InfiniteTimeSpan
@@ -346,8 +359,10 @@ foreach ($j in $jobs) {
         foreach ($it in $j.Items) { if ($failSet.ContainsKey($it["path"])) { $retry += $it } }
         if ($retry.Count -gt 0) {
             Write-Host ("  ! " + $retry.Count + " 个失败，降线程重试") -ForegroundColor Yellow
-            $Threads = 2
+            $savedThreads = $Threads
+            $Threads = [Math]::Min(2, $Threads)
             $r2 = Run-Node $verRoot ($j.Ver + "_" + $j.Client + "_retry") $retry $clientDir ($j.Ver + "/" + $j.Client + " 重试")
+            $Threads = $savedThreads
             $r.fail = $r2.fail
         }
     }
